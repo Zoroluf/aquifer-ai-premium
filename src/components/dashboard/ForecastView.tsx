@@ -4,7 +4,6 @@ import {
   AreaChart,
   CartesianGrid,
   Line,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,8 +12,9 @@ import {
 import { Info, TrendingDown } from 'lucide-react';
 import { fetchForecast } from '../../services/api';
 import { DataStatusPill } from '../common/DataStatusPill';
+import { ErrorState } from '../common/ErrorState';
 import { LoadingState } from '../common/LoadingState';
-import { cn, getRiskColors } from '../../utils/cn';
+import { cn, formatNumber, formatSigned, getRiskColors } from '../../utils/cn';
 import type { ForecastPayload, WellSite } from '../../types/aquifer';
 
 const HORIZON_OPTIONS = [15, 30, 90, 180] as const;
@@ -24,7 +24,7 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
   const [horizonDays, setHorizonDays] = useState<number>(15);
   const [forecast, setForecast] = useState<ForecastPayload | null>(null);
   const [loading, setLoading] = useState(false);
-  const [isDemo, setIsDemo] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
   const [apiError, setApiError] = useState<string | undefined>();
 
   const activeWell = wells.find((w) => w.id === selectedWellId) ?? wells[0];
@@ -32,6 +32,8 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
   const loadForecast = useCallback(async () => {
     if (!activeWell) return;
     setLoading(true);
+    setForecast(null);
+    setApiError(undefined);
     const res = await fetchForecast(activeWell, horizonDays);
     setForecast(res.data);
     setIsDemo(res.isDemo);
@@ -43,13 +45,25 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
     void loadForecast();
   }, [loadForecast]);
 
+  if (!activeWell) {
+    return (
+      <ErrorState
+        title="No Wells Available"
+        message="Forecasting requires at least one monitoring well returned by /dashboard."
+      />
+    );
+  }
+
   const series = forecast?.series ?? [];
   const projectedVal = forecast?.projectedLevelMBgl;
+  const currentDepth = activeWell.depthMBgl;
   const projectedDelta =
-    projectedVal !== undefined && activeWell
-      ? Number((projectedVal - activeWell.depthMBgl).toFixed(2))
-      : 0;
+    projectedVal !== undefined && currentDepth !== undefined
+      ? Number((projectedVal - currentDepth).toFixed(2))
+      : undefined;
   const rc = getRiskColors(activeWell.riskLevel);
+  const displayHorizon = forecast?.horizonDays ?? horizonDays;
+  const isSimulatedStatus = isDemo || /simulat/i.test(forecast?.dataStatus || '');
 
   return (
     <div className="space-y-6">
@@ -105,46 +119,63 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
           onRetry={() => void loadForecast()}
         />
         {forecast?.dataStatus && (
-          <span className="rounded-full border border-amber-300/30 bg-amber-500/10 px-3 py-1 font-mono text-[10px] tracking-[0.14em] text-amber-200 uppercase">
+          <span
+            className={cn(
+              'rounded-full border px-3 py-1 font-mono text-[10px] tracking-[0.14em] uppercase',
+              isSimulatedStatus
+                ? 'border-amber-300/30 bg-amber-500/10 text-amber-200'
+                : forecast.insufficientData
+                ? 'border-white/20 bg-white/[0.06] text-mist'
+                : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200',
+            )}
+          >
             data_status: {forecast.dataStatus}
           </span>
         )}
       </div>
 
-      {/* Explanatory callout on m_bgl */}
+      {/* Explanatory callout on m bgl & slope */}
       <div className="flex items-start gap-3 rounded-2xl border border-cyanElectric/25 bg-cyanElectric/10 p-4 text-sm text-cyan-100">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyanElectric" />
         <p>
-          <strong className="font-medium text-ice">Reading m_bgl Values:</strong> Groundwater depth is measured in{' '}
+          <strong className="font-medium text-ice">Reading Units:</strong> Water depth is measured in{' '}
           <span className="font-mono text-cyanElectric">metres below ground level (m bgl)</span>. A{' '}
-          <strong>larger m bgl number means a deeper groundwater level</strong>. The chart Y-axis is inverted so deeper tables slope visually downward. All measurements and forecasts shown here are <strong>SIMULATED</strong>.
+          <strong>larger m bgl number means a deeper groundwater level</strong>, and a{' '}
+          <strong>positive slope (m/day)</strong> indicates deepening over time. The Y-axis is inverted so deeper tables slope downward.
         </p>
       </div>
 
-      {/* Metrics Strip */}
+      {/* Metrics Strip (never shows fake 0.00 when missing) */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="glass-panel rounded-2xl p-5">
           <div className="font-mono text-[10px] tracking-[0.16em] text-mist uppercase">
             Current Depth
           </div>
           <div className="mt-2 font-display text-3xl font-semibold text-ice tabular-nums">
-            {activeWell.depthMBgl.toFixed(2)}{' '}
-            <span className="text-sm font-normal text-mist">m bgl</span>
+            {currentDepth !== undefined ? currentDepth.toFixed(2) : '—'}{' '}
+            {currentDepth !== undefined && <span className="text-sm font-normal text-mist">m bgl</span>}
           </div>
           <div className="mt-1 text-xs text-dim">{activeWell.formation}</div>
         </div>
 
         <div className="glass-panel rounded-2xl p-5">
           <div className="font-mono text-[10px] tracking-[0.16em] text-mist uppercase">
-            Projected (+{forecast?.horizonDays ?? horizonDays}d)
+            Projected (+{displayHorizon}d)
           </div>
           <div className="mt-2 font-display text-3xl font-semibold text-cyanElectric tabular-nums">
             {projectedVal !== undefined ? projectedVal.toFixed(2) : '—'}{' '}
-            <span className="text-sm font-normal text-mist">m bgl</span>
+            {projectedVal !== undefined && <span className="text-sm font-normal text-mist">m bgl</span>}
           </div>
           <div className="mt-1 text-xs text-mist">
-            {forecast?.targetDate ? `Target: ${forecast.targetDate} · ` : ''}
-            {projectedDelta >= 0 ? `+${projectedDelta} m deeper` : `${projectedDelta} m shallower`}
+            {forecast?.targetDate ? `Target: ${forecast.targetDate}` : ''}
+            {forecast?.targetDate && projectedDelta !== undefined ? ' · ' : ''}
+            {projectedDelta === undefined
+              ? 'Delta unavailable'
+              : projectedDelta > 0
+              ? `+${projectedDelta.toFixed(2)} m deeper`
+              : projectedDelta < 0
+              ? `${projectedDelta.toFixed(2)} m shallower`
+              : 'No change'}
           </div>
         </div>
 
@@ -160,7 +191,7 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
             Slope:{' '}
             <span className="font-mono text-mist">
               {forecast?.slopeMPerDay !== undefined
-                ? `${forecast.slopeMPerDay.toFixed(4)} m/day`
+                ? formatSigned(forecast.slopeMPerDay, 4, 'm/day')
                 : '—'}
             </span>
           </div>
@@ -175,24 +206,27 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
               className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs uppercase ${rc.bg} ${rc.border} ${rc.text}`}
             >
               <TrendingDown className="h-3.5 w-3.5" />
-              {activeWell.riskLevel}
+              {activeWell.riskLevel ?? activeWell.status}
             </span>
           </div>
           <div className="mt-2 text-xs text-dim">
-            TDS: {activeWell.salinityPpm.toLocaleString()} ppm (SIMULATED)
+            TDS: {activeWell.salinityPpm !== undefined ? `${formatNumber(activeWell.salinityPpm)} mg/L` : '—'}
+            {isSimulatedStatus ? ' (SIMULATED)' : ''}
           </div>
         </div>
       </div>
 
-      {/* Main Forecast Chart */}
+      {/* Main Forecast Chart / Honest Error or Insufficient-Data State */}
       <div className="glass-panel rounded-3xl p-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-lg font-medium text-ice">
-              {activeWell.name} — Historical & {horizonDays}-Day Forecast
+              {activeWell.name} — Historical & {displayHorizon}-Day Forecast
             </h2>
             <p className="text-xs text-mist">
-              Simulated projection series with lower/upper m bgl envelope.
+              {isSimulatedStatus
+                ? 'Simulated projection series with lower/upper m bgl envelope.'
+                : 'Forecast series returned by the live backend with lower/upper m bgl bounds.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 font-mono text-[10px] text-mist">
@@ -209,11 +243,25 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
         </div>
 
         {loading ? (
-          <LoadingState label="Computing forecast envelope..." />
+          <LoadingState label="Loading forecast series..." />
+        ) : apiError ? (
+          <ErrorState
+            title="Live Forecast Unavailable"
+            message={apiError}
+            onRetry={() => void loadForecast()}
+          />
+        ) : forecast?.insufficientData || series.length === 0 ? (
+          <div className="rounded-2xl border border-white/[0.08] bg-abyss/50 p-10 text-center">
+            <p className="font-display text-lg font-medium text-ice">Insufficient Forecast Data</p>
+            <p className="mx-auto mt-2 max-w-md text-xs text-mist">
+              {forecast?.message ||
+                'No projected values or historical time series were available for this well and horizon. No zero or fabricated values are plotted.'}
+            </p>
+          </div>
         ) : (
           <div className="h-[360px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={series} margin={{ top: 14, right: 16, left: -6, bottom: 8 }}>
+              <AreaChart data={series} margin={{ top: 14, right: 16, left: -2, bottom: 8 }}>
                 <defs>
                   <linearGradient id="confUpper" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.28} />
@@ -223,13 +271,13 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
                 <CartesianGrid stroke="rgba(148,176,196,0.08)" vertical={false} />
                 <XAxis dataKey="month" stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
                 <YAxis
-                  domain={['dataMin - 1.2', 'dataMax + 1.2']}
+                  domain={['auto', 'auto']}
                   reversed
                   stroke="#5c778c"
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(v) => `${v}m`}
+                  tickFormatter={(v) => `${Number(v).toFixed(1)} m`}
                 />
                 <Tooltip
                   contentStyle={{
@@ -240,13 +288,12 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
                     color: '#e8f4f8',
                   }}
                 />
-                <ReferenceLine x="Dec" stroke="rgba(232,244,248,0.22)" strokeDasharray="3 3" />
                 <Area
                   type="monotone"
                   dataKey="upper"
                   stroke="rgba(34,211,238,0.3)"
                   fill="url(#confUpper)"
-                  name="upper_m_bgl"
+                  name="Upper bound (m bgl)"
                 />
                 <Area
                   type="monotone"
@@ -254,7 +301,7 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
                   stroke="rgba(34,211,238,0.3)"
                   fill="#040b16"
                   fillOpacity={0.75}
-                  name="lower_m_bgl"
+                  name="Lower bound (m bgl)"
                 />
                 <Line
                   type="monotone"
@@ -262,7 +309,7 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
                   stroke="#10b981"
                   strokeWidth={2.5}
                   dot={{ r: 3, fill: '#10b981' }}
-                  name="Historical (SIMULATED)"
+                  name="Historical (m bgl)"
                 />
                 <Line
                   type="monotone"
@@ -271,7 +318,7 @@ export function ForecastView({ wells }: { wells: WellSite[] }) {
                   strokeWidth={2.5}
                   strokeDasharray="6 4"
                   dot={false}
-                  name="projected_level_m_bgl"
+                  name="Projected (m bgl)"
                 />
               </AreaChart>
             </ResponsiveContainer>

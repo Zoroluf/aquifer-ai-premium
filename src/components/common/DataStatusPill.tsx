@@ -1,4 +1,4 @@
-import { Info, Radio, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Info, Radio, RefreshCw } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
 interface DataStatusPillProps {
@@ -16,7 +16,34 @@ export function DataStatusPill({
   onRetry,
   className,
 }: DataStatusPillProps) {
-  if (!isDemo && !error) {
+  if (error) {
+    return (
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2 rounded-2xl border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 font-mono text-[10px] tracking-wide text-rose-100',
+          className,
+        )}
+        role="alert"
+      >
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+        <span className="uppercase">
+          Unavailable{endpointLabel ? ` (${endpointLabel})` : ''}
+        </span>
+        <span className="text-rose-200/85 normal-case">— {error}</span>
+        {onRetry && (
+          <button
+            onClick={onRetry}
+            className="ml-auto inline-flex items-center gap-1 rounded-full border border-rose-300/35 px-2.5 py-0.5 text-[9px] uppercase text-rose-100 transition hover:bg-rose-400/20"
+          >
+            <RefreshCw className="h-2.5 w-2.5" />
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (!isDemo) {
     return (
       <div
         className={cn(
@@ -33,7 +60,7 @@ export function DataStatusPill({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/25 bg-amber-500/10 px-3 py-1.5 font-mono text-[10px] tracking-wide text-amber-100',
+        'inline-flex flex-wrap items-center gap-2 rounded-full border border-amber-300/25 bg-amber-500/10 px-3 py-1 font-mono text-[10px] tracking-wide text-amber-100',
         className,
       )}
       role="status"
@@ -41,18 +68,8 @@ export function DataStatusPill({
     >
       <Info className="h-3.5 w-3.5 shrink-0 text-amber-300" />
       <span className="uppercase">
-        Simulated Fallback{endpointLabel ? ` (${endpointLabel})` : ''}
+        Demo Mode · Simulated{endpointLabel ? ` (${endpointLabel})` : ''}
       </span>
-      {error && <span className="text-amber-200/80 normal-case">— {error}</span>}
-      {onRetry && (
-        <button
-          onClick={onRetry}
-          className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-300/35 px-2.5 py-0.5 text-[9px] uppercase text-amber-100 transition hover:bg-amber-400/20"
-        >
-          <RefreshCw className="h-2.5 w-2.5" />
-          Retry
-        </button>
-      )}
     </div>
   );
 }

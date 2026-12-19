@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CartesianGrid,
   Line,
@@ -11,10 +11,13 @@ import {
 import { AlertCircle, CloudRain, Droplets, RotateCcw, SlidersHorizontal, Waves } from 'lucide-react';
 import { runSimulation } from '../../services/api';
 import { DataStatusPill } from '../common/DataStatusPill';
+import { ErrorState } from '../common/ErrorState';
+import { LoadingState } from '../common/LoadingState';
+import { formatNumber, formatSigned } from '../../utils/cn';
 import type { SimulationParams, SimulationPayload, WellSite } from '../../types/aquifer';
 
 export function SimulatorView({ wells }: { wells: WellSite[] }) {
-  const defaultWellId = wells[0]?.id ?? 'W01';
+  const defaultWellId = wells[0]?.id ?? '';
   const [params, setParams] = useState<SimulationParams>({
     well_id: defaultWellId,
     horizon_days: 90,
@@ -25,12 +28,17 @@ export function SimulatorView({ wells }: { wells: WellSite[] }) {
   });
   const [simulation, setSimulation] = useState<SimulationPayload | null>(null);
   const [loading, setLoading] = useState(false);
-  const [isDemo, setIsDemo] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
   const [apiError, setApiError] = useState<string | undefined>();
+  const reqSeqRef = useRef(0);
 
   const executeSimulation = useCallback(async (nextParams: SimulationParams) => {
+    if (!nextParams.well_id) return;
+    const seq = ++reqSeqRef.current;
     setLoading(true);
+    setApiError(undefined);
     const res = await runSimulation(nextParams);
+    if (seq !== reqSeqRef.current) return;
     setSimulation(res.data);
     setIsDemo(res.isDemo);
     setApiError(res.error);
@@ -39,11 +47,21 @@ export function SimulatorView({ wells }: { wells: WellSite[] }) {
 
   // Debounce backend simulation calls (300 ms) while dragging sliders
   useEffect(() => {
+    if (!params.well_id) return;
     const timer = window.setTimeout(() => {
       void executeSimulation(params);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [params, executeSimulation]);
+
+  if (!defaultWellId) {
+    return (
+      <ErrorState
+        title="No Wells Available"
+        message="Scenario simulation requires at least one monitoring well returned by /dashboard."
+      />
+    );
+  }
 
   const resetParams = () =>
     setParams({
@@ -103,7 +121,10 @@ export function SimulatorView({ wells }: { wells: WellSite[] }) {
   ];
 
   const results = simulation?.series ?? [];
-  const depthDiff = simulation?.differenceM ?? 0;
+  const depthDiff = simulation?.differenceM;
+  const hasSalinitySeries = results.some(
+    (r) => r.baselineSalinity !== undefined || r.simulatedSalinity !== undefined,
+  );
 
   return (
     <div className="space-y-6">
@@ -114,7 +135,7 @@ export function SimulatorView({ wells }: { wells: WellSite[] }) {
             What-If Simulator
           </h1>
           <p className="mt-1 text-sm text-mist">
-            Send scenario parameters to POST /simulate and compare baseline vs scenario projections.
+            Compare baseline projections against interactive rainfall, extraction, demand, and salinity changes.
           </p>
         </div>
 
@@ -137,7 +158,10 @@ export function SimulatorView({ wells }: { wells: WellSite[] }) {
       <div className="flex items-start gap-3 rounded-2xl border border-amber-300/30 bg-amber-500/10 p-4 text-sm text-amber-100">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
         <p>
-          <strong className="font-medium text-amber-50">SIMULATED Heuristic Model:</strong> Outputs are simplified illustrative scenarios — <strong>not</strong> calibrated hydrogeological predictions or expert-validated thresholds. Higher <span className="font-mono">m_bgl</span> means a deeper water table.
+          <strong className="font-medium text-amber-50">
+            {isDemo ? 'SIMULATED Heuristic Model:' : 'Scenario Disclaimer:'}
+          </strong>{' '}
+          Outputs are simplified illustrative projections — <strong>not</strong> calibrated hydrogeological predictions or expert-validated thresholds. Larger <span className="font-mono">m bgl</span> and positive slope (<span className="font-mono">m/day</span>) mean a deeper water table.
         </p>
       </div>
 
@@ -216,175 +240,196 @@ export function SimulatorView({ wells }: { wells: WellSite[] }) {
 
         {/* Comparison Summary & Charts */}
         <div className="space-y-6 xl:col-span-8">
-          {/* Exact spec metrics strip */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="glass-panel rounded-2xl p-4">
               <div className="font-mono text-[9px] tracking-[0.14em] text-dim uppercase">
-                baseline_level_m_bgl
+                Baseline Level
               </div>
               <div className="mt-1.5 font-display text-2xl font-semibold text-ice tabular-nums">
                 {simulation ? simulation.baselineLevelMBgl.toFixed(2) : '—'}{' '}
-                <span className="text-xs font-normal text-mist">m</span>
+                {simulation && <span className="text-xs font-normal text-mist">m bgl</span>}
               </div>
               <div className="mt-1 font-mono text-[10px] text-dim">
-                slope:{' '}
+                Slope:{' '}
                 {simulation?.baselineSlopeMPerDay !== undefined
-                  ? `${simulation.baselineSlopeMPerDay.toFixed(4)} m/d`
+                  ? formatSigned(simulation.baselineSlopeMPerDay, 4, 'm/day')
                   : '—'}
               </div>
             </div>
 
             <div className="glass-panel rounded-2xl p-4">
               <div className="font-mono text-[9px] tracking-[0.14em] text-dim uppercase">
-                scenario_level_m_bgl
+                Scenario Level
               </div>
               <div className="mt-1.5 font-display text-2xl font-semibold text-cyanElectric tabular-nums">
                 {simulation ? simulation.scenarioLevelMBgl.toFixed(2) : '—'}{' '}
-                <span className="text-xs font-normal text-mist">m</span>
+                {simulation && <span className="text-xs font-normal text-mist">m bgl</span>}
               </div>
               <div className="mt-1 font-mono text-[10px] text-dim">
-                slope:{' '}
+                Slope:{' '}
                 {simulation?.scenarioSlopeMPerDay !== undefined
-                  ? `${simulation.scenarioSlopeMPerDay.toFixed(4)} m/d`
+                  ? formatSigned(simulation.scenarioSlopeMPerDay, 4, 'm/day')
                   : '—'}
               </div>
             </div>
 
             <div className="glass-panel rounded-2xl p-4">
               <div className="font-mono text-[9px] tracking-[0.14em] text-dim uppercase">
-                difference_m
+                Depth Difference
               </div>
               <div
                 className={`mt-1.5 font-display text-2xl font-semibold tabular-nums ${
-                  depthDiff > 0.25
+                  depthDiff === undefined
+                    ? 'text-mist'
+                    : depthDiff > 0.25
                     ? 'text-rose-300'
                     : depthDiff < -0.1
                     ? 'text-emeraldGlow'
                     : 'text-cyanElectric'
                 }`}
               >
-                {depthDiff >= 0 ? `+${depthDiff.toFixed(2)}` : depthDiff.toFixed(2)}{' '}
-                <span className="text-xs font-normal text-mist">m</span>
+                {depthDiff !== undefined ? formatSigned(depthDiff, 2, 'm') : '—'}
               </div>
               <div className="mt-1 font-mono text-[10px] text-dim">
-                {depthDiff > 0 ? 'Deeper water table' : depthDiff < 0 ? 'Shallower water table' : 'Unchanged'}
+                {depthDiff === undefined
+                  ? 'Awaiting result'
+                  : depthDiff > 0
+                  ? 'Deeper water table'
+                  : depthDiff < 0
+                  ? 'Shallower water table'
+                  : 'No change'}
               </div>
             </div>
 
             <div className="glass-panel rounded-2xl p-4">
               <div className="font-mono text-[9px] tracking-[0.14em] text-dim uppercase">
-                Salinity (TDS ppm)
+                Salinity (TDS mg/L)
               </div>
               <div className="mt-1.5 font-display text-2xl font-semibold text-emeraldGlow tabular-nums">
-                {simulation?.scenarioSalinityPpm !== undefined
-                  ? simulation.scenarioSalinityPpm.toLocaleString()
-                  : '—'}
+                {formatNumber(simulation?.scenarioSalinityPpm, 0)}
               </div>
               <div className="mt-1 font-mono text-[10px] text-dim">
-                baseline:{' '}
+                Baseline:{' '}
                 {simulation?.baselineSalinityPpm !== undefined
-                  ? `${simulation.baselineSalinityPpm.toLocaleString()} ppm`
+                  ? `${formatNumber(simulation.baselineSalinityPpm, 0)} mg/L`
                   : '—'}
               </div>
             </div>
           </div>
 
-          <div className="glass-panel rounded-3xl p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg font-medium text-ice">
-                  Water-Table Depth: Baseline vs Scenario (m bgl)
-                </h3>
-                <p className="text-xs text-mist">Inverted axis: lower line indicates a deeper water table.</p>
+          {apiError ? (
+            <ErrorState
+              title="Simulation Request Failed"
+              message={apiError}
+              onRetry={() => void executeSimulation(params)}
+            />
+          ) : loading && results.length === 0 ? (
+            <LoadingState label="Running scenario simulation..." />
+          ) : (
+            <>
+              <div className="glass-panel rounded-3xl p-6">
+                <div className="mb-4">
+                  <h3 className="font-display text-lg font-medium text-ice">
+                    Water-Table Depth: Baseline vs Scenario (m bgl)
+                  </h3>
+                  <p className="text-xs text-mist">Inverted axis: lower line indicates a deeper water table.</p>
+                </div>
+                <div className="h-[220px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={results} margin={{ top: 8, right: 12, left: -4, bottom: 0 }}>
+                      <CartesianGrid stroke="rgba(148,176,196,0.08)" vertical={false} />
+                      <XAxis dataKey="month" stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
+                      <YAxis
+                        domain={['auto', 'auto']}
+                        reversed
+                        stroke="#5c778c"
+                        fontSize={11}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(v) => `${Number(v).toFixed(1)} m`}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'rgba(4,11,22,0.95)',
+                          border: '1px solid rgba(34,211,238,0.28)',
+                          borderRadius: '12px',
+                          fontSize: '12px',
+                          color: '#e8f4f8',
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="baselineDepth"
+                        stroke="#94b0c4"
+                        strokeWidth={2}
+                        strokeDasharray="5 5"
+                        dot={false}
+                        name="Baseline (m bgl)"
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="simulatedDepth"
+                        stroke="#22d3ee"
+                        strokeWidth={2.5}
+                        dot={{ r: 3, fill: '#22d3ee' }}
+                        name="Scenario (m bgl)"
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
-            </div>
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={results} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="rgba(148,176,196,0.08)" vertical={false} />
-                  <XAxis dataKey="month" stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis
-                    domain={['dataMin - 0.8', 'dataMax + 0.8']}
-                    reversed
-                    stroke="#5c778c"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(4,11,22,0.95)',
-                      border: '1px solid rgba(34,211,238,0.28)',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                      color: '#e8f4f8',
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="baselineDepth"
-                    stroke="#94b0c4"
-                    strokeWidth={2}
-                    strokeDasharray="5 5"
-                    dot={false}
-                    name="baseline_level_m_bgl"
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="simulatedDepth"
-                    stroke="#22d3ee"
-                    strokeWidth={2.5}
-                    dot={{ r: 3, fill: '#22d3ee' }}
-                    name="scenario_level_m_bgl"
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
 
-          <div className="glass-panel rounded-3xl p-6">
-            <div className="mb-4">
-              <h3 className="font-display text-lg font-medium text-ice">
-                Salinity Concentration: Baseline vs Scenario (ppm TDS)
-              </h3>
-              <p className="text-xs text-mist">Simulated salinity trajectory over {params.horizon_days} days.</p>
-            </div>
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={results} margin={{ top: 8, right: 12, left: -6, bottom: 0 }}>
-                  <CartesianGrid stroke="rgba(148,176,196,0.08)" vertical={false} />
-                  <XAxis dataKey="month" stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(4,11,22,0.95)',
-                      border: '1px solid rgba(16,185,129,0.28)',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                      color: '#e8f4f8',
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="baselineSalinity"
-                    stroke="#94b0c4"
-                    strokeWidth={2}
-                    strokeDasharray="5 5"
-                    dot={false}
-                    name="Baseline TDS (ppm)"
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="simulatedSalinity"
-                    stroke="#10b981"
-                    strokeWidth={2.5}
-                    dot={{ r: 3, fill: '#10b981' }}
-                    name="Scenario TDS (ppm)"
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+              <div className="glass-panel rounded-3xl p-6">
+                <div className="mb-4">
+                  <h3 className="font-display text-lg font-medium text-ice">
+                    Salinity Concentration: Baseline vs Scenario (mg/L TDS)
+                  </h3>
+                  <p className="text-xs text-mist">Trajectory over {params.horizon_days} days.</p>
+                </div>
+                {hasSalinitySeries ? (
+                  <div className="h-[220px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={results} margin={{ top: 8, right: 12, left: -2, bottom: 0 }}>
+                        <CartesianGrid stroke="rgba(148,176,196,0.08)" vertical={false} />
+                        <XAxis dataKey="month" stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
+                        <YAxis stroke="#5c778c" fontSize={11} tickLine={false} axisLine={false} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'rgba(4,11,22,0.95)',
+                            border: '1px solid rgba(16,185,129,0.28)',
+                            borderRadius: '12px',
+                            fontSize: '12px',
+                            color: '#e8f4f8',
+                          }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="baselineSalinity"
+                          stroke="#94b0c4"
+                          strokeWidth={2}
+                          strokeDasharray="5 5"
+                          dot={false}
+                          name="Baseline TDS (mg/L)"
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="simulatedSalinity"
+                          stroke="#10b981"
+                          strokeWidth={2.5}
+                          dot={{ r: 3, fill: '#10b981' }}
+                          name="Scenario TDS (mg/L)"
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="flex h-[160px] items-center justify-center rounded-xl border border-white/[0.06] bg-abyss/40 p-6 text-center text-xs text-mist">
+                    No salinity values were returned by this simulation response. Missing salinity stays blank instead of defaulting to 0.
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

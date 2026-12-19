@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bell, Check, Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import { fetchAlerts, fetchReports } from '../../services/api';
 import { DataStatusPill } from '../common/DataStatusPill';
+import { ErrorState } from '../common/ErrorState';
 import { LoadingState } from '../common/LoadingState';
 import { cn } from '../../utils/cn';
 import type { AlertItem, ReportPayload, ReportSummary } from '../../types/aquifer';
@@ -11,15 +12,12 @@ interface ReportsAlertsViewProps {
   reports: ReportSummary[];
 }
 
-export function ReportsAlertsView({
-  alerts: initialAlerts,
-  reports: initialReports,
-}: ReportsAlertsViewProps) {
+export function ReportsAlertsView({ alerts: initialAlerts }: ReportsAlertsViewProps) {
   const [alerts, setAlerts] = useState<AlertItem[]>(initialAlerts);
   const [alertCount, setAlertCount] = useState<number>(initialAlerts.length);
   const [reportData, setReportData] = useState<ReportPayload | null>(null);
-  const [alertsMeta, setAlertsMeta] = useState<{ isDemo: boolean; error?: string }>({ isDemo: true });
-  const [reportsMeta, setReportsMeta] = useState<{ isDemo: boolean; error?: string }>({ isDemo: true });
+  const [alertsMeta, setAlertsMeta] = useState<{ isDemo: boolean; error?: string }>({ isDemo: false });
+  const [reportsMeta, setReportsMeta] = useState<{ isDemo: boolean; error?: string }>({ isDemo: false });
   const [loading, setLoading] = useState(true);
   const [refreshingAlerts, setRefreshingAlerts] = useState(false);
   const [filter, setFilter] = useState<'all' | 'critical' | 'warning' | 'info'>('all');
@@ -27,8 +25,13 @@ export function ReportsAlertsView({
   const loadAlerts = useCallback(async (isManual = false) => {
     if (isManual) setRefreshingAlerts(true);
     const res = await fetchAlerts();
-    setAlerts(res.data.alerts);
-    setAlertCount(res.data.count);
+    if (res.data) {
+      setAlerts(res.data.alerts);
+      setAlertCount(res.data.count);
+    } else {
+      setAlerts([]);
+      setAlertCount(0);
+    }
     setAlertsMeta({ isDemo: res.isDemo, error: res.error });
     if (isManual) setRefreshingAlerts(false);
   }, []);
@@ -50,7 +53,7 @@ export function ReportsAlertsView({
   }, [loadAll]);
 
   const filteredAlerts = alerts.filter((a) => filter === 'all' || a.severity === filter);
-  const reportsList = reportData?.reports ?? initialReports;
+  const reportsList = reportData?.reports ?? [];
 
   const toggleAck = (id: string) => {
     setAlerts((prev) =>
@@ -71,11 +74,11 @@ export function ReportsAlertsView({
   };
 
   const exportAlertsCsv = () => {
-    const header = 'ID,Severity,Zone,Well,Title,Metric,Timestamp,Acknowledged\n';
+    const header = 'ID,Severity,Zone,Well,Title,Metric,Timestamp,AcknowledgedLocal,Simulated\n';
     const rows = alerts
       .map(
         (a) =>
-          `"${a.id}","${a.severity}","${a.zone}","${a.wellId ?? ''}","${a.title.replace(/"/g, '""')}","${a.metric}","${a.timestamp}",${a.acknowledged}`,
+          `"${a.id}","${a.severity}","${a.zone}","${a.wellId ?? ''}","${a.title.replace(/"/g, '""')}","${a.metric}","${a.timestamp}",${a.acknowledged},${alertsMeta.isDemo}`,
       )
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
@@ -96,7 +99,7 @@ export function ReportsAlertsView({
             Environmental Alerts & Briefings
           </h1>
           <p className="mt-1 text-sm text-mist">
-            Track severity-ranked events from GET /alerts and summary reports from GET /report.
+            Persistent alerts and summary briefings. Dashboard screening flags are not automatically verified active alerts.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -116,7 +119,6 @@ export function ReportsAlertsView({
         </div>
       </div>
 
-      {/* Endpoint Status Row */}
       <div className="flex flex-wrap gap-3">
         <DataStatusPill
           isDemo={alertsMeta.isDemo}
@@ -172,12 +174,20 @@ export function ReportsAlertsView({
               </div>
             </div>
 
-            {filteredAlerts.length === 0 ? (
+            {alertsMeta.error ? (
+              <ErrorState
+                title="Alerts Endpoint Unavailable"
+                message={alertsMeta.error}
+                onRetry={() => void loadAlerts(true)}
+              />
+            ) : filteredAlerts.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.08] bg-abyss/50 p-8 text-center">
                 <p className="font-display text-base font-medium text-ice">No active alerts</p>
                 <p className="mt-1 text-xs text-mist">
                   {alerts.length === 0
-                    ? 'The alerts endpoint returned an empty list. No alerts are fabricated when none exist.'
+                    ? alertsMeta.isDemo
+                      ? 'No alerts in the current demonstration list.'
+                      : 'The alerts endpoint returned an empty list. No alerts are fabricated when none exist.'
                     : `No alerts match the "${filter}" severity filter.`}
                 </p>
               </div>
@@ -205,6 +215,7 @@ export function ReportsAlertsView({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] uppercase ${sevStyle}`}>
                             {alert.severity}
+                            {alertsMeta.isDemo ? ' · Simulated' : ''}
                           </span>
                           <span className="font-mono text-[10px] text-cyanElectric">{alert.metric}</span>
                           <span className="font-mono text-[10px] text-dim">{alert.timestamp}</span>
@@ -215,6 +226,7 @@ export function ReportsAlertsView({
 
                       <button
                         onClick={() => toggleAck(alert.id)}
+                        title="Local browser preview toggle (does not update backend storage)"
                         className={cn(
                           'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border px-4 py-2 font-mono text-[10px] tracking-[0.14em] uppercase transition',
                           alert.acknowledged
@@ -223,7 +235,7 @@ export function ReportsAlertsView({
                         )}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        {alert.acknowledged ? 'Acknowledged' : 'Acknowledge'}
+                        {alert.acknowledged ? 'Ack (Local)' : 'Ack (Local)'}
                       </button>
                     </div>
                   );
@@ -232,8 +244,14 @@ export function ReportsAlertsView({
             )}
           </section>
 
-          {/* Live / Structured Report Summary Card */}
-          {reportData && (
+          {/* Report Briefing Card — NEVER shows fake demo report on live HTTP 500 */}
+          {reportsMeta.error ? (
+            <ErrorState
+              title="Report Briefing Unavailable"
+              message={reportsMeta.error}
+              onRetry={() => void loadReports()}
+            />
+          ) : reportData ? (
             <section className="glass-panel rounded-3xl p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="flex items-center gap-2 font-display text-xl font-medium text-ice">
@@ -251,15 +269,15 @@ export function ReportsAlertsView({
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-2xl border border-white/[0.08] bg-abyss/60 p-4">
                   <div className="font-mono text-[9px] tracking-[0.16em] text-dim uppercase">
-                    open_alert_count
+                    Open Alerts
                   </div>
                   <div className="mt-1 font-display text-3xl font-semibold text-ice tabular-nums">
-                    {reportData.openAlertCount}
+                    {reportData.openAlertCount !== undefined ? reportData.openAlertCount : '—'}
                   </div>
                 </div>
                 <div className="rounded-2xl border border-white/[0.08] bg-abyss/60 p-4">
                   <div className="font-mono text-[9px] tracking-[0.16em] text-dim uppercase">
-                    severity_counts
+                    Severity Counts
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[10px] text-mist">
                     {Object.keys(reportData.severityCounts).length > 0 ? (
@@ -275,7 +293,7 @@ export function ReportsAlertsView({
                 </div>
                 <div className="rounded-2xl border border-white/[0.08] bg-abyss/60 p-4">
                   <div className="font-mono text-[9px] tracking-[0.16em] text-dim uppercase">
-                    wells_of_concern
+                    Wells of Concern
                   </div>
                   <div className="mt-1.5 text-xs text-ice">
                     {reportData.wellsOfConcern.length > 0
@@ -285,7 +303,7 @@ export function ReportsAlertsView({
                 </div>
                 <div className="rounded-2xl border border-white/[0.08] bg-abyss/60 p-4">
                   <div className="font-mono text-[9px] tracking-[0.16em] text-dim uppercase">
-                    rainfall
+                    Rainfall
                   </div>
                   <div className="mt-1.5 text-xs text-mist">
                     {reportData.rainfallSummary || 'No rainfall summary returned'}
@@ -293,10 +311,9 @@ export function ReportsAlertsView({
                 </div>
               </div>
             </section>
-          )}
+          ) : null}
 
-          {/* Reports Grid */}
-          {reportsList.length > 0 && (
+          {!reportsMeta.error && reportsList.length > 0 && (
             <section>
               <h2 className="mb-4 flex items-center gap-2 font-display text-xl font-medium text-ice">
                 <FileText className="h-4.5 w-4.5 text-emeraldGlow" /> Monitoring Reports
@@ -334,7 +351,7 @@ export function ReportsAlertsView({
 
                     <div className="mt-6 flex items-center justify-between border-t border-white/[0.08] pt-4">
                       <div className="font-mono text-[10px] text-dim">
-                        {report.period} · {report.pages} pages
+                        {report.period}{report.pages !== undefined ? ` · ${report.pages} pages` : ''}
                       </div>
                       <button
                         onClick={() => exportReportJson(report)}

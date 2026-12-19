@@ -496,13 +496,13 @@ export const DEMO_DASHBOARD: DashboardPayload = {
     watchWells: DEMO_WELLS.filter((w) => w.status === 'watch').length,
     screeningSites: DEMO_WASTE_SITES.length,
     avgDepthMBgl: Number(
-      (DEMO_WELLS.reduce((s, w) => s + w.depthMBgl, 0) / DEMO_WELLS.length).toFixed(1),
+      (DEMO_WELLS.reduce((s, w) => s + (w.depthMBgl ?? 0), 0) / DEMO_WELLS.length).toFixed(1),
     ),
     avgSalinityPpm: Math.round(
-      DEMO_WELLS.reduce((s, w) => s + w.salinityPpm, 0) / DEMO_WELLS.length,
+      DEMO_WELLS.reduce((s, w) => s + (w.salinityPpm ?? 0), 0) / DEMO_WELLS.length,
     ),
     annualRainfallMm: Number(
-      DEMO_RAINFALL.reduce((s, r) => s + r.rainfallMm, 0).toFixed(1),
+      DEMO_RAINFALL.reduce((s, r) => s + (r.rainfallMm ?? 0), 0).toFixed(1),
     ),
     activeAlerts: DEMO_ALERTS.filter((a) => !a.acknowledged).length,
   },
@@ -523,10 +523,12 @@ const FUTURE_MONTHS = [
 ];
 
 export function generateDemoForecast(well: WellSite, horizonMonths: 6 | 12 | 24): ForecastPoint[] {
-  const monthlySlope = well.annualChangeM / 12;
+  const startDepth = well.depthMBgl ?? 35.0;
+  const annualChange = well.annualChangeM ?? 0.5;
+  const monthlySlope = annualChange / 12;
   const hist: ForecastPoint[] = MONTHS_HIST.map((month, idx) => {
     const seasonal = Math.sin((idx + 6) * 0.55) * 0.32;
-    const val = Number((well.depthMBgl - (MONTHS_HIST.length - 1 - idx) * monthlySlope + seasonal).toFixed(2));
+    const val = Number((startDepth - (MONTHS_HIST.length - 1 - idx) * monthlySlope + seasonal).toFixed(2));
     return {
       month,
       historical: val,
@@ -541,14 +543,14 @@ export function generateDemoForecast(well: WellSite, horizonMonths: 6 | 12 | 24)
   for (let i = 0; i < horizonMonths; i++) {
     const seasonal = Math.sin((i + 1) * 0.52) * 0.36;
     const drift = (i + 1) * monthlySlope;
-    const center = Number((well.depthMBgl + drift + seasonal).toFixed(2));
+    const center = Number((startDepth + drift + seasonal).toFixed(2));
     const uncertainty = Number((0.28 + i * 0.085 + (well.riskLevel === 'critical' ? 0.14 : 0)).toFixed(2));
     proj.push({
       month: FUTURE_MONTHS[i],
       projected: center,
       upper: Number((center + uncertainty).toFixed(2)),
       lower: Number((center - uncertainty).toFixed(2)),
-      baseline: Number((well.depthMBgl + (i + 1) * (monthlySlope * 0.72)).toFixed(2)),
+      baseline: Number((startDepth + (i + 1) * (monthlySlope * 0.72)).toFixed(2)),
     });
   }
 
@@ -556,9 +558,9 @@ export function generateDemoForecast(well: WellSite, horizonMonths: 6 | 12 | 24)
 }
 
 export function generateDemoSimulation(params: SimulationParams): SimulationResultPoint[] {
-  const well = DEMO_WELLS.find((w) => w.id === params.well_id) ?? DEMO_WELLS[0];
-  const baseDepth = well ? well.depthMBgl : DEMO_DASHBOARD.metrics.avgDepthMBgl;
-  const baseSalinity = well ? well.salinityPpm : DEMO_DASHBOARD.metrics.avgSalinityPpm;
+  const well = DEMO_WELLS.find((w) => w.id === params.well_id);
+  const baseDepth = well?.depthMBgl ?? DEMO_DASHBOARD.metrics.avgDepthMBgl ?? 35.2;
+  const baseSalinity = well?.salinityPpm ?? DEMO_DASHBOARD.metrics.avgSalinityPpm ?? 3932;
   const steps = Math.max(4, Math.min(12, Math.round(params.horizon_days / 30) || 4));
   const horizonYears = params.horizon_days / 365;
 
@@ -603,7 +605,7 @@ export function generateLocalAssistantReply(prompt: string): { text: string; sou
   if (q.includes('summar') || q.includes('condition') || q.includes('overview')) {
     return {
       text:
-        'In the current Al Dhafra demonstration dataset, 10 representative monitoring wells show an average water-table depth of 35.2 m bgl and average salinity of 3,932 ppm TDS. Three wells are flagged Critical — Liwa Crescent Deep 14 (48.2 m bgl, +1.4 m/yr), Ruwais Coastal Buffer 22 (6,840 ppm TDS), and Habshan Perimeter 55 (45.7 m bgl). The Liwa East Reserve remains the healthiest freshwater lens at 2,150 ppm TDS. Reminder: these figures are synthetic demonstration signals until connected to the live proxy.',
+        'In the current Al Dhafra demonstration dataset, 10 representative monitoring wells show an average water-table depth of 35.2 m bgl and average salinity of 3,932 mg/L TDS. Three wells are flagged Critical — Liwa Crescent Deep 14 (48.2 m bgl, +1.4 m/yr), Ruwais Coastal Buffer 22 (6,840 mg/L TDS), and Habshan Perimeter 55 (45.7 m bgl). The Liwa East Reserve remains the healthiest freshwater lens at 2,150 mg/L TDS. Reminder: these figures are SIMULATED demonstration signals.',
       sources: ['DEMO_WELLS (10 stations)', 'DEMO_ALERTS (4 events)', 'Al Dhafra Regional Snapshot'],
     };
   }
@@ -611,7 +613,7 @@ export function generateLocalAssistantReply(prompt: string): { text: string; sou
   if (q.includes('priority') || q.includes('critical') || q.includes('which well')) {
     return {
       text:
-        'Three wells require immediate priority monitoring based on combined depth-change and salinity screening: 1) AD-LW-014 (Liwa Crescent Deep 14) for rapid deepening (+1.4 m/yr) near an agricultural return zone; 2) AD-RW-022 (Ruwais Coastal Buffer 22) for elevated 6,840 ppm TDS just 2.8 km from the Ruwais Industrial Containment Cell (score 84/100); and 3) AD-DH-055 (Habshan Perimeter 55) near the brine evaporation basin (score 76/100). Recommended action: verify electrical conductivity telemetry and schedule targeted lab sampling.',
+        'Three wells require immediate priority monitoring based on combined depth-change and salinity screening: 1) AD-LW-014 (Liwa Crescent Deep 14) for rapid deepening (+1.4 m/yr) near an agricultural return zone; 2) AD-RW-022 (Ruwais Coastal Buffer 22) for elevated 6,840 mg/L TDS just 2.8 km from the Ruwais Industrial Containment Cell (score 84/100); and 3) AD-DH-055 (Habshan Perimeter 55) near the brine evaporation basin (score 76/100). Recommended action: verify electrical conductivity telemetry and schedule targeted lab sampling.',
       sources: ['Contamination Screening Matrix', 'AD-LW-014 / AD-RW-022 / AD-DH-055'],
     };
   }
@@ -619,7 +621,7 @@ export function generateLocalAssistantReply(prompt: string): { text: string; sou
   if (q.includes('salinity') || q.includes('tds') || q.includes('salt')) {
     return {
       text:
-        'Salinity across Al Dhafra follows a sharp coast-to-interior gradient in our demonstration series. The Coastal Sabkha Belt averages 5,980 ppm TDS due to shallow water tables (14–19 m bgl) and seawater/brine proximity, while the Central Transition Zone averages 4,117 ppm and the Liwa Freshwater Lens remains significantly fresher (2,150–2,490 ppm on the eastern reserve). Summer peaks (June–August) coincide with lower rainfall recharge and higher extraction.',
+        'Salinity across Al Dhafra follows a sharp coast-to-interior gradient in our demonstration series. The Coastal Sabkha Belt averages 5,980 mg/L TDS due to shallow water tables (14–19 m bgl) and seawater/brine proximity, while the Central Transition Zone averages 4,117 mg/L and the Liwa Freshwater Lens remains significantly fresher (2,150–2,490 mg/L on the eastern reserve). Summer peaks (June–August) coincide with lower rainfall recharge and higher extraction.',
       sources: ['Coastal Sabkha Belt Telemetry', 'DEMO_RAINFALL 12-Month Series'],
     };
   }

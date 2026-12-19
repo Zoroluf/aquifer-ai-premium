@@ -19,6 +19,7 @@ import {
   isLiveApiConfigured,
   sendVoiceTranscript,
 } from '../../services/api';
+import { renderSimpleMarkdown } from '../../utils/markdown';
 import { getVoiceSessionId, resetVoiceSessionId } from '../../utils/session';
 import {
   getSpeechRecognitionCtor,
@@ -241,6 +242,7 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
     // Interrupt any active speech or prior recognition session cleanly
     stopAudioAndMic();
     setErrorMsg(null);
+    setLastFailedPrompt(null);
     setInterimTranscript('');
 
     const Ctor = getSpeechRecognitionCtor();
@@ -368,8 +370,14 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
       onEnd: () => {
         if (isMountedRef.current) setStatus('idle');
       },
-      onError: () => {
-        if (isMountedRef.current) setStatus('idle');
+      onError: (reason) => {
+        if (!isMountedRef.current) return;
+        setErrorMsg(
+          reason
+            ? `Speech replay error (${reason}).`
+            : 'Unable to replay spoken response in this browser.',
+        );
+        setStatus('idle');
       },
     });
   };
@@ -381,6 +389,8 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
     setSessionId(nextId);
     setTurns([]);
     setLastAssistantText('');
+    setLastFailedPrompt(null);
+    setConnectionState(isLiveApiConfigured() ? 'live' : 'demo');
     setInterimTranscript('');
     setErrorMsg(null);
     setStatus('idle');
@@ -505,7 +515,7 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
           </div>
 
           {/* Main Split Content: Animated Orb Stage + Live Transcript */}
-          <div className="relative z-10 mx-auto my-5 grid min-h-0 w-full max-w-6xl flex-1 gap-6 lg:grid-cols-12">
+          <div className="relative z-10 mx-auto my-4 grid min-h-0 w-full max-w-6xl flex-1 gap-5 overflow-hidden lg:grid-cols-12">
             {/* Left Stage: Orb, Waveform, State */}
             <div className="flex flex-col items-center justify-center text-center lg:col-span-6">
               <div className="relative mb-6 flex h-48 w-48 items-center justify-center sm:h-56 sm:w-56">
@@ -544,8 +554,8 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
                     if (status === 'listening') stopListeningOrSpeaking();
                     else void startListening();
                   }}
-                  disabled={status === 'processing' || status === 'requesting-mic'}
-                  className="relative flex h-32 w-32 items-center justify-center rounded-full border border-white/25 bg-[radial-gradient(circle_at_30%_30%,rgba(110,231,183,0.9),rgba(20,184,166,0.52)_42%,rgba(4,11,22,0.95)_82%)] shadow-[0_0_70px_rgba(34,211,238,0.45)] transition hover:scale-[1.04] disabled:opacity-70 sm:h-36 sm:w-36"
+                  disabled={status === 'processing' || status === 'requesting-mic' || !sttSupported}
+                  className="relative flex h-32 w-32 items-center justify-center rounded-full border border-white/25 bg-[radial-gradient(circle_at_30%_30%,rgba(110,231,183,0.9),rgba(20,184,166,0.52)_42%,rgba(4,11,22,0.95)_82%)] shadow-[0_0_70px_rgba(34,211,238,0.45)] transition hover:scale-[1.04] disabled:opacity-60 sm:h-36 sm:w-36"
                   aria-label={
                     status === 'speaking'
                       ? 'Interrupt agent and speak'
@@ -631,13 +641,13 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
 
               {!sttSupported && !errorMsg && (
                 <p className="mt-3 max-w-md text-xs text-dim">
-                  Speech recognition is unavailable in this browser. Type a prompt or choose a sample below to test `/voice` and speech synthesis.
+                  Speech recognition is unavailable in this browser. Type a message or choose a sample below to test voice responses.
                 </p>
               )}
             </div>
 
             {/* Right Stage: Live Conversation Transcript */}
-            <div className="glass-panel flex min-h-[220px] flex-col overflow-hidden rounded-3xl lg:col-span-6">
+            <div className="glass-panel flex min-h-0 flex-col overflow-hidden rounded-3xl lg:col-span-6">
               <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
                 <span className="font-mono text-[10px] tracking-[0.2em] text-cyanElectric uppercase">
                   Live Transcript
@@ -668,7 +678,7 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
                             : 'max-w-[90%] rounded-2xl rounded-bl-md border border-white/10 bg-abyss/80 px-4 py-3 text-left text-sm leading-relaxed text-ice/95'
                         }
                       >
-                        <p>{turn.text}</p>
+                        <p className="whitespace-pre-line">{renderSimpleMarkdown(turn.text)}</p>
                         {turn.disclaimer && (
                           <p className="mt-2 border-t border-white/[0.08] pt-1.5 font-mono text-[10px] text-amber-200/85">
                             {turn.disclaimer}
@@ -715,7 +725,7 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
           </div>
 
           {/* Bottom Controls */}
-          <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center gap-4 border-t border-white/[0.08] pt-4">
+          <div className="relative z-10 mx-auto flex w-full max-w-6xl shrink-0 flex-col items-center gap-3 border-t border-white/[0.08] pt-3.5">
             <div className="flex flex-wrap items-center justify-center gap-2">
               {SAMPLE_VOICE_PROMPTS.map((p) => (
                 <button
@@ -736,7 +746,7 @@ export function VoiceModeOverlay({ open, onClose, onConversationTurn }: VoiceMod
                   if (status === 'listening') stopListeningOrSpeaking();
                   else void startListening();
                 }}
-                disabled={status === 'processing' || status === 'requesting-mic'}
+                disabled={status === 'processing' || status === 'requesting-mic' || !sttSupported}
                 className="inline-flex items-center gap-2 rounded-full bg-ice px-6 py-2.5 text-xs font-semibold tracking-[0.14em] text-midnight uppercase transition hover:shadow-[0_0_30px_rgba(34,211,238,0.45)] disabled:opacity-50"
               >
                 {status === 'listening' ? (

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { cn } from '../../utils/cn';
 
 interface BrandMarkProps {
@@ -7,6 +8,7 @@ interface BrandMarkProps {
 }
 
 export function BrandMark({ size = 'md', showText = true, className }: BrandMarkProps) {
+  const gradId = useId();
   const iconSize = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-8 w-8';
 
   return (
@@ -14,16 +16,16 @@ export function BrandMark({ size = 'md', showText = true, className }: BrandMark
       <div className={cn('relative flex items-center justify-center', iconSize)}>
         <svg viewBox="0 0 40 40" fill="none" className="h-full w-full" aria-hidden="true">
           <defs>
-            <linearGradient id="aqGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <linearGradient id={gradId} x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#6ee7b7" />
               <stop offset="55%" stopColor="#14b8a6" />
               <stop offset="100%" stopColor="#22d3ee" />
             </linearGradient>
           </defs>
-          <circle cx="20" cy="20" r="18" stroke="url(#aqGrad)" strokeWidth="1.2" strokeOpacity="0.45" />
+          <circle cx="20" cy="20" r="18" stroke={`url(#${gradId})`} strokeWidth="1.2" strokeOpacity="0.45" />
           <path
             d="M8 21.5C12.5 18 16 25 20 21.5C24 18 27.5 25 32 21.5"
-            stroke="url(#aqGrad)"
+            stroke={`url(#${gradId})`}
             strokeWidth="1.8"
             strokeLinecap="round"
           />
@@ -34,8 +36,8 @@ export function BrandMark({ size = 'md', showText = true, className }: BrandMark
             strokeLinecap="round"
             strokeOpacity="0.7"
           />
-          <circle cx="20" cy="12" r="3" fill="url(#aqGrad)" />
-          <path d="M20 15V19.5" stroke="url(#aqGrad)" strokeWidth="1.3" strokeLinecap="round" strokeOpacity="0.85" />
+          <circle cx="20" cy="12" r="3" fill={`url(#${gradId})`} />
+          <path d="M20 15V19.5" stroke={`url(#${gradId})`} strokeWidth="1.3" strokeLinecap="round" strokeOpacity="0.85" />
         </svg>
       </div>
       {showText && (

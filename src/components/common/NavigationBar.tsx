@@ -119,6 +119,7 @@ export function NavigationBar({
             <button
               onClick={onToggleReducedMotion}
               className="text-left font-mono text-xs tracking-[0.14em] text-mist uppercase py-1"
+              aria-pressed={reducedMotion}
             >
               Motion Preference: {reducedMotion ? 'Reduced' : 'Full'}
             </button>

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Mic, RotateCcw, Send, Sparkles, Volume2, VolumeX } from 'lucide-react';
-import { sendChatMessage } from '../../services/api';
+import { isLiveApiConfigured, sendChatMessage } from '../../services/api';
 import { DataStatusPill } from '../common/DataStatusPill';
+import { renderSimpleMarkdown } from '../../utils/markdown';
 import { getChatSessionId, resetChatSessionId } from '../../utils/session';
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from '../../utils/speech';
 import type { ChatMessage } from '../../types/aquifer';
@@ -29,32 +30,51 @@ export function AssistantView({
   const [loading, setLoading] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [sessionId, setSessionId] = useState(() => getChatSessionId());
-  const [statusMeta, setStatusMeta] = useState<{ isDemo: boolean; error?: string }>({ isDemo: true });
+  const [statusMeta, setStatusMeta] = useState<{ isDemo: boolean; error?: string }>({
+    isDemo: !isLiveApiConfigured(),
+  });
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const ttsSupported = isSpeechSynthesisSupported();
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  const send = async (text?: string) => {
+  const send = async (text?: string, skipUserBubble = false) => {
     const prompt = (text ?? input).trim();
     if (!prompt || loading) return;
 
     setLastPrompt(prompt);
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: prompt,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      mode: 'text',
-    };
-    onAddMessage(userMsg);
-    setInput('');
+    if (!skipUserBubble) {
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content: prompt,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        mode: 'text',
+      };
+      onAddMessage(userMsg);
+      setInput('');
+    }
     setLoading(true);
 
     const res = await sendChatMessage(prompt);
     setStatusMeta({ isDemo: res.isDemo, error: res.error });
+
+    if (!res.data || res.error) {
+      onAddMessage({
+        id: `e-${Date.now() + 1}`,
+        role: 'assistant',
+        content: `Unable to retrieve a live response (${res.error || 'unknown error'}). No simulated answer was substituted.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        mode: 'text',
+        isError: true,
+      });
+      setLoading(false);
+      return;
+    }
+
     const aiMsg: ChatMessage = {
       id: `a-${Date.now() + 1}`,
       role: 'assistant',
@@ -68,7 +88,7 @@ export function AssistantView({
     onAddMessage(aiMsg);
     setLoading(false);
 
-    if (autoSpeak && isSpeechSynthesisSupported()) {
+    if (autoSpeak && ttsSupported) {
       speakText(res.data.reply);
     }
   };
@@ -76,11 +96,19 @@ export function AssistantView({
   const handleResetSession = () => {
     const next = resetChatSessionId();
     setSessionId(next);
+    setLastPrompt(null);
+    onAddMessage({
+      id: `sys-${Date.now()}`,
+      role: 'assistant',
+      content: `Started new conversation session (${next.slice(0, 14)}…). Subsequent messages will use fresh backend memory.`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      mode: 'text',
+      isDemo: !isLiveApiConfigured(),
+    });
   };
 
   return (
     <div className="flex h-[calc(100vh-140px)] min-h-[600px] flex-col gap-5">
-      {/* Header with animated mini AI Orb */}
       <div className="glass-panel flex flex-col gap-4 rounded-3xl p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
           <div className="relative flex h-12 w-12 items-center justify-center">
@@ -118,7 +146,8 @@ export function AssistantView({
               if (autoSpeak) stopSpeaking();
               setAutoSpeak((v) => !v);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 font-mono text-[10px] tracking-[0.14em] text-mist uppercase transition hover:border-cyanElectric/45 hover:text-cyanElectric"
+            disabled={!ttsSupported}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 font-mono text-[10px] tracking-[0.14em] text-mist uppercase transition hover:border-cyanElectric/45 hover:text-cyanElectric disabled:opacity-40"
             aria-pressed={autoSpeak}
           >
             {autoSpeak ? <Volume2 className="h-3.5 w-3.5 text-emeraldGlow" /> : <VolumeX className="h-3.5 w-3.5" />}
@@ -138,10 +167,9 @@ export function AssistantView({
         isDemo={statusMeta.isDemo}
         error={statusMeta.error}
         endpointLabel="POST /chat"
-        onRetry={lastPrompt ? () => void send(lastPrompt) : undefined}
+        onRetry={lastPrompt && statusMeta.error ? () => void send(lastPrompt, true) : undefined}
       />
 
-      {/* Chat Stream */}
       <div className="glass-panel flex-1 overflow-y-auto rounded-3xl p-5 sm:p-6">
         <div className="space-y-5">
           {messages.map((msg) => (
@@ -153,10 +181,12 @@ export function AssistantView({
                 className={
                   msg.role === 'user'
                     ? 'max-w-[82%] rounded-2xl rounded-br-md border border-cyanElectric/35 bg-cyanElectric/15 px-4 py-3 text-sm text-ice'
+                    : msg.isError
+                    ? 'max-w-[88%] rounded-2xl rounded-bl-md border border-rose-400/35 bg-rose-500/10 px-5 py-4 text-sm leading-relaxed text-rose-100'
                     : 'max-w-[88%] rounded-2xl rounded-bl-md border border-white/10 bg-abyss/80 px-5 py-4 text-sm leading-relaxed text-ice/95'
                 }
               >
-                <p>{msg.content}</p>
+                <p className="whitespace-pre-line">{renderSimpleMarkdown(msg.content)}</p>
                 {msg.disclaimer && (
                   <p className="mt-2 border-t border-white/[0.08] pt-2 font-mono text-[10px] text-amber-200/85">
                     {msg.disclaimer}
@@ -183,7 +213,7 @@ export function AssistantView({
                     )}
                     {msg.mode === 'voice' && <Mic className="h-3 w-3 text-cyanElectric" />}
                     <span>{msg.timestamp}</span>
-                    {msg.role === 'assistant' && isSpeechSynthesisSupported() && (
+                    {msg.role === 'assistant' && !msg.isError && ttsSupported && (
                       <button
                         onClick={() => speakText(msg.content)}
                         className="text-mist hover:text-cyanElectric"
@@ -215,7 +245,6 @@ export function AssistantView({
         </div>
       </div>
 
-      {/* Prompt Chips + Input */}
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {EXAMPLE_PROMPTS.map((p) => (
@@ -241,7 +270,7 @@ export function AssistantView({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about wells, salinity trends, contamination screening, or scenarios..."
+            placeholder="Ask about wells, salinity (mg/L), contamination screening, or forecasts..."
             className="flex-1 bg-transparent text-sm text-ice placeholder:text-dim outline-none"
             aria-label="Message AQUIFER AI assistant"
           />

@@ -17,19 +17,20 @@ export interface WellSite {
   zone: string;
   lat: number;
   lng: number;
-  depthMBgl: number; // metres below ground level (higher = deeper water table)
-  annualChangeM: number; // positive = deepening / falling water table
-  salinityPpm: number; // TDS mg/L
-  salinityTrend: 'stable' | 'rising' | 'declining';
-  ph: number;
-  tempC: number;
-  status: 'nominal' | 'watch' | 'critical';
-  riskLevel: RiskLevel;
+  depthMBgl?: number; // metres below ground level (higher = deeper water table)
+  annualChangeM?: number; // positive = deepening / falling water table (m/yr)
+  slopeMPerDay?: number; // metres per day (positive = deepening)
+  salinityPpm?: number; // TDS mg/L (field kept as salinityPpm internally for compat)
+  salinityTrend: 'stable' | 'rising' | 'declining' | 'unknown';
+  ph?: number;
+  tempC?: number;
+  status: 'nominal' | 'watch' | 'critical' | 'unknown';
+  riskLevel?: RiskLevel;
   lastUpdated: string;
   formation: string;
-  yieldLps: number;
+  yieldLps?: number;
   dataStatus?: string;
-  series?: { date: string; levelMBgl: number; salinityPpm?: number }[];
+  series?: { date: string; levelMBgl?: number; salinityPpm?: number }[];
   extraction?: number | string;
 }
 
@@ -39,18 +40,18 @@ export interface WasteSite {
   type: string;
   zone: string;
   location?: string;
-  lat: number;
-  lng: number;
-  screeningScore: number; // 0-100
+  lat?: number;
+  lng?: number;
+  screeningScore?: number; // 0-100
   category?: string;
-  riskLevel: RiskLevel;
+  riskLevel?: RiskLevel;
   nearestWellId: string;
-  distanceKm: number;
+  distanceKm?: number;
   contaminants?: string[];
   nearbyWells?: string[];
   indicators: {
     label: string;
-    score: number;
+    score?: number;
     weight: string;
     note: string;
   }[];
@@ -62,9 +63,9 @@ export interface AquiferZone {
   name: string;
   polygon: [number, number][];
   status: 'protected' | 'stressed' | 'monitoring';
-  avgDepthMBgl: number;
-  avgSalinityPpm: number;
-  areaKm2: number;
+  avgDepthMBgl?: number;
+  avgSalinityPpm?: number;
+  areaKm2?: number;
   description: string;
 }
 
@@ -92,10 +93,10 @@ export interface MapDataPayload {
 
 export interface RainfallPoint {
   month: string;
-  rainfallMm: number;
-  rechargeIndex: number;
-  avgDepthMBgl: number;
-  avgSalinityPpm: number;
+  rainfallMm?: number;
+  rechargeIndex?: number;
+  avgDepthMBgl?: number;
+  avgSalinityPpm?: number;
 }
 
 export interface AlertItem {
@@ -121,7 +122,7 @@ export interface ReportSummary {
   period: string;
   category: string;
   status: 'Ready' | 'Draft';
-  pages: number;
+  pages?: number;
   generatedAt: string;
   summary: string;
   highlights: string[];
@@ -130,7 +131,7 @@ export interface ReportSummary {
 export interface ReportPayload {
   summary: string;
   severityCounts: Record<string, number>;
-  openAlertCount: number;
+  openAlertCount?: number;
   wellsOfConcern: string[];
   rainfallSummary: string;
   deliveryStatus: string;
@@ -156,6 +157,8 @@ export interface ForecastPayload {
   targetDate?: string;
   slopeMPerDay?: number;
   dataStatus: string;
+  insufficientData?: boolean;
+  message?: string;
   series: ForecastPoint[];
 }
 
@@ -170,10 +173,10 @@ export interface SimulationParams {
 
 export interface SimulationResultPoint {
   month: string;
-  baselineDepth: number;
-  simulatedDepth: number;
-  baselineSalinity: number;
-  simulatedSalinity: number;
+  baselineDepth?: number;
+  simulatedDepth?: number;
+  baselineSalinity?: number;
+  simulatedSalinity?: number;
 }
 
 export interface SimulationPayload {
@@ -197,22 +200,23 @@ export interface ChatMessage {
   disclaimer?: string;
   mode?: 'text' | 'voice';
   isDemo?: boolean;
+  isError?: boolean;
 }
 
 export interface DashboardPayload {
   isDemo: boolean;
-  lastSynced: string;
+  lastSynced?: string;
   region: string;
   severityCounts?: Record<string, number>;
   metrics: {
     totalWells: number;
-    criticalWells: number;
-    watchWells: number;
-    screeningSites: number;
-    avgDepthMBgl: number;
-    avgSalinityPpm: number;
-    annualRainfallMm: number;
-    activeAlerts: number;
+    criticalWells?: number;
+    watchWells?: number;
+    screeningSites?: number;
+    avgDepthMBgl?: number;
+    avgSalinityPpm?: number;
+    annualRainfallMm?: number;
+    activeAlerts?: number;
   };
   wells: WellSite[];
   wasteSites: WasteSite[];

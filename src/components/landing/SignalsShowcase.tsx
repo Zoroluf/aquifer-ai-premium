@@ -20,7 +20,7 @@ const SIGNALS = [
     code: 'SIG · 02',
     icon: Waves,
     title: 'Salinity & TDS',
-    metric: '3,932 ppm',
+    metric: '3,932 mg/L',
     subtitle: 'Coast-to-interior mineralization gradient',
     body: 'Monitoring electrical conductivity distinguishes natural coastal sabkha salinity from rapid upconing or brine intrusion.',
     accent: 'text-emeraldGlow',
