@@ -1,0 +1,12 @@
+name = "aquifer-ai-proxy"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+N8N_BASE_URL = "https://mohammadrehanh.app.n8n.cloud/webhook/aquifer/api/"
+N8N_AUTH_HEADER = "X-AQUIFER-API-KEY"
+ALLOWED_ORIGIN = "https://zoroluf.github.io"
+
+# DO NOT put N8N_AUTH_SECRET in this file!
+# Store it encrypted via Cloudflare Dashboard (Settings -> Variables and Secrets -> Secret)
+# or via CLI: npx wrangler secret put N8N_AUTH_SECRET
