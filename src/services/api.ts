@@ -33,9 +33,11 @@ import { getChatSessionId, getVoiceSessionId } from '../utils/session';
 /**
  * AQUIFER AI Backend Integration Service Layer
  *
- * Confirmed API endpoints routed ONLY through the Cloudflare Worker proxy
- * configured via VITE_API_BASE_URL (or local Vite dev proxy /api/aquifer).
- * No n8n URLs or credentials are stored in frontend code.
+ * Connects directly to the n8n production webhooks for hackathon demo use,
+ * authenticating with the X-AQUIFER-API-KEY header read from VITE_N8N_API_KEY.
+ *
+ * NOTE: Any VITE_* variable is embedded into the public browser bundle by Vite.
+ * Rotate the n8n API key after the hackathon demo or move it behind a backend proxy.
  *
  *   GET  /dashboard     (?well_id=...)
  *   GET  /forecast      (?well_id=...&horizon_days=15)
@@ -60,8 +62,11 @@ export const API_ENDPOINTS = {
   voice: '/voice',
 } as const;
 
+const DEFAULT_N8N_BASE_URL = 'https://mohammadrehanh.app.n8n.cloud/webhook/aquifer/api';
+
 const USE_LIVE_API = import.meta.env.VITE_USE_LIVE_API === 'true';
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/aquifer').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_N8N_BASE_URL).replace(/\/$/, '');
+const N8N_API_KEY = (import.meta.env.VITE_N8N_API_KEY || '').trim();
 
 const DEFAULT_TIMEOUT_MS = 12_000;
 const AI_TIMEOUT_MS = 30_000;
@@ -849,13 +854,13 @@ function formatBackendError(err: unknown, path: string, timeoutMs: number): stri
   }
   if (err instanceof Error) {
     if (err.message.includes('HTTP 401') || err.message.includes('HTTP 403')) {
-      return `${err.message} — n8n requires authentication (X-AQUIFER-API-KEY cannot be safely embedded in browser code).`;
+      return `${err.message} — Verify VITE_N8N_API_KEY matches the n8n X-AQUIFER-API-KEY credential.`;
     }
     if (err.message.includes('HTTP 404')) {
       return `${err.message} — Check that the n8n workflow for ${path} is published/active.`;
     }
     if (err.name === 'TypeError' && /fetch|network/i.test(err.message)) {
-      return `Network or CORS block reaching ${path}. Direct browser-to-n8n calls require CORS headers from the endpoint and cannot carry secret auth headers.`;
+      return `Network or CORS block reaching ${path}. Ensure the n8n webhook allows OPTIONS preflight, your origin, and the X-AQUIFER-API-KEY header.`;
     }
     return err.message;
   }
@@ -880,6 +885,9 @@ async function requestJson<T>(
   }
   if (!mergedHeaders.has('Accept')) {
     mergedHeaders.set('Accept', 'application/json');
+  }
+  if (N8N_API_KEY && !mergedHeaders.has('X-AQUIFER-API-KEY')) {
+    mergedHeaders.set('X-AQUIFER-API-KEY', N8N_API_KEY);
   }
 
   try {
